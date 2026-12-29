@@ -7,9 +7,9 @@ import { Compass, Info, Mail, MapPin, Phone, Sparkles } from 'lucide-react';
  * Gmail address, and postal address when ready.
  */
 const OFFICIAL_CONTACT = {
-  phone: '',
-  email: '',
-  address: '',
+  phone: '1243567098',
+  email: 'LOC_EVE@gmail.com',
+  address: 'Hadadi Road, Post Box No. 304, Davanagere, Karnataka 577004',
 };
 
 export default function AboutPage() {
