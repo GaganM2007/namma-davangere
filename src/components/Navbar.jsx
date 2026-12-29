@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Heart, Languages, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { Heart, Languages, Menu, Moon, ShieldCheck, Sun, X } from 'lucide-react';
 
 export default function Navbar({
   t,
@@ -10,13 +11,18 @@ export default function Navbar({
   savedCount,
   onOpenSaved,
 }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const isAdmin = location.pathname.startsWith('/admin');
+  const isAbout = location.pathname === '/about';
+  const isHome = location.pathname === '/';
+
+  const closeMobile = () => setMobileOpen(false);
 
   return (
     <header className="navbar">
       <div className="container navbar-inner">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" onClick={closeMobile}>
           <div className="brand-logo" aria-hidden="true">
             ND
           </div>
@@ -26,16 +32,19 @@ export default function Navbar({
           </div>
         </Link>
 
-        {!isAdmin && (
-          <nav className="nav-links" aria-label="Primary Navigation">
-            <a href="#discover" className="nav-link active">
-              {t.navHome}
-            </a>
+        <nav className="nav-links" aria-label="Primary Navigation">
+          <Link to="/" className={`nav-link ${isHome ? 'active' : ''}`}>
+            {t.navHome}
+          </Link>
+          {isHome && (
             <a href="#latest-updates" className="nav-link">
               {t.navUpdates}
             </a>
-          </nav>
-        )}
+          )}
+          <Link to="/about" className={`nav-link ${isAbout ? 'active' : ''}`}>
+            {t.navAbout}
+          </Link>
+        </nav>
 
         <div className="nav-actions">
           <button
@@ -60,16 +69,42 @@ export default function Navbar({
           {!isAdmin && (
             <button type="button" className="icon-btn" onClick={onOpenSaved}>
               <Heart size={16} />
-              <span>{t.navSaved}</span>
+              <span className="nav-saved-label">{t.navSaved}</span>
               {savedCount > 0 && <span className="badge-count">{savedCount}</span>}
             </button>
           )}
 
-          <Link to={isAdmin ? '/' : '/admin'} className="admin-pill">
+          <Link to={isAdmin ? '/' : '/admin'} className="admin-pill" onClick={closeMobile}>
             <ShieldCheck size={16} />
             <span>{isAdmin ? t.navHome : t.navAdmin}</span>
           </Link>
+
+          <button
+            type="button"
+            className="icon-btn mobile-menu-btn"
+            onClick={() => setMobileOpen((o) => !o)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
         </div>
+      </div>
+
+      <div className={`mobile-nav-panel ${mobileOpen ? 'open' : ''}`}>
+        <Link to="/" className={`nav-link ${isHome ? 'active' : ''}`} onClick={closeMobile}>
+          {t.navHome}
+        </Link>
+        <Link
+          to="/about"
+          className={`nav-link ${isAbout ? 'active' : ''}`}
+          onClick={closeMobile}
+        >
+          {t.navAbout}
+        </Link>
+        <Link to="/admin" className={`nav-link ${isAdmin ? 'active' : ''}`} onClick={closeMobile}>
+          {t.navAdmin}
+        </Link>
       </div>
     </header>
   );

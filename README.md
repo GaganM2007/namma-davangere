@@ -17,6 +17,7 @@ A complete, production-ready web portal for **Davangere District, Karnataka, Ind
   - **One-Click Google Maps Directions** for any Davangere venue
   - **Add to Calendar (`.ics`)** download & **WhatsApp Share**
   - **Latest Updates** feed highlighting newly published listings
+  - **About Us & Contact Page (`/about`)** explaining the portal, categories, and official contact details
 
 ### Protected Admin Dashboard (`/admin`)
 - **Supabase Email & Password Authentication** (no public sign-up option)
@@ -85,19 +86,17 @@ A complete, production-ready web portal for **Davangere District, Karnataka, Ind
 
 ## Step 3: Deploy to GitHub & Vercel
 
-1. **Push to GitHub** (`.env` is already listed in `.gitignore`, so your credentials stay private):
+1. **Push to GitHub** (`.env` and `.env.local` are excluded in `.gitignore`, so your credentials stay private):
+   Create a GitHub repository named **`namma-davangere`**, then run:
    ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: Namma Davangere Event & Festival Portal"
    git branch -M main
-   git remote add origin https://github.com/<your-username>/davangere-events-portal.git
+   git remote add origin https://github.com/<your-username>/namma-davangere.git
    git push -u origin main
    ```
 2. **Deploy on Vercel**:
-   - Go to [vercel.com](https://vercel.com) → **Add New Project** → Import your GitHub repository.
+   - Go to [vercel.com](https://vercel.com) → **Add New Project** → Import your `namma-davangere` GitHub repository.
    - Framework Preset will auto-detect **Vite** (`npm run build`, output folder `dist`).
    - Under **Environment Variables**, add:
      - `VITE_SUPABASE_URL` = your Supabase Project URL
-     - `VITE_SUPABASE_ANON_KEY` = your Supabase `anon` public key
-   - Click **Deploy**. The included [`vercel.json`](./vercel.json) ensures `/admin` routes work smoothly on page refresh.
+     - `VITE_SUPABASE_ANON_KEY` = your Supabase `anon` / publishable key
+   - Click **Deploy**. The included [`vercel.json`](./vercel.json) ensures `/about` and `/admin` routes work smoothly on page refresh.

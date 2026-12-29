@@ -35,7 +35,7 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="admin-login-wrap">
+    <main className="admin-login-wrap">
       <form className="admin-login-card" onSubmit={handleSubmit}>
         <div
           style={{
@@ -99,6 +99,6 @@ export default function AdminLogin() {
           <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
         </button>
       </form>
-    </div>
+    </main>
   );
 }
