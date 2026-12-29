@@ -10,6 +10,7 @@ import EventFormModal from '../components/admin/EventFormModal';
 export default function AdminPage() {
   const [session, setSession] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(() => Boolean(isSupabaseConfigured && supabase));
+  const [authorization, setAuthorization] = useState({ userId: '', status: '', error: '' });
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [banner, setBanner] = useState({ type: '', text: '' });
@@ -18,14 +19,29 @@ export default function AdminPage() {
   const [catFilter, setCatFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
+  const authUserId = session?.user.id || '';
+  const currentAuthorization =
+    authorization.userId === authUserId ? authorization : { status: 'checking', error: '' };
+  const adminStatus = authUserId ? currentAuthorization.status : '';
+  const authorizationError = currentAuthorization.error;
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session ?? null);
-      setCheckingAuth(false);
-    });
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (!active) return;
+        setSession(data.session ?? null);
+        setCheckingAuth(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setBanner({ type: 'error', text: `Could not check the admin session: ${error.message}` });
+        setCheckingAuth(false);
+      });
 
     const {
       data: { subscription },
@@ -33,50 +49,86 @@ export default function AdminPage() {
       setSession(nextSession ?? null);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const fetchAllEvents = useCallback(async () => {
-    if (!supabase || !session) return;
-    setLoadingEvents(true);
-    const { data, error } = await supabase
-      .from('events')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      setBanner({ type: 'error', text: `Failed to fetch records: ${error.message}` });
-    } else {
-      setEvents(data || []);
-    }
-    setLoadingEvents(false);
-  }, [session]);
-
   useEffect(() => {
-    if (!supabase || !session) return;
-    let active = true;
+    if (!authUserId || !supabase) return;
 
+    let active = true;
     supabase
-      .from('events')
-      .select('*')
-      .order('created_at', { ascending: false })
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', authUserId)
+      .maybeSingle()
       .then(({ data, error }) => {
         if (!active) return;
         if (error) {
-          setBanner({ type: 'error', text: `Failed to fetch records: ${error.message}` });
+          setAuthorization({ userId: authUserId, status: 'error', error: error.message });
         } else {
-          setEvents(data || []);
+          setAuthorization({
+            userId: authUserId,
+            status: data ? 'authorized' : 'unauthorized',
+            error: '',
+          });
         }
-        setLoadingEvents(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setAuthorization({ userId: authUserId, status: 'error', error: error.message });
       });
 
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [authUserId]);
+
+  const fetchAllEvents = useCallback(async () => {
+    if (!supabase || adminStatus !== 'authorized') return false;
+    setLoadingEvents(true);
+    try {
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        setBanner({ type: 'error', text: `Failed to fetch records: ${error.message}` });
+        return false;
+      }
+
+      setEvents(data || []);
+      return true;
+    } catch (error) {
+      setBanner({ type: 'error', text: `Failed to fetch records: ${error.message}` });
+      return false;
+    } finally {
+      setLoadingEvents(false);
+    }
+  }, [adminStatus]);
+
+  useEffect(() => {
+    if (adminStatus !== 'authorized') return;
+
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchAllEvents();
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [adminStatus, fetchAllEvents]);
 
   const handleLogout = async () => {
-    await supabase?.auth.signOut();
+    const { error } = await supabase?.auth.signOut() ?? {};
+    if (error) {
+      setBanner({ type: 'error', text: `Logout failed: ${error.message}` });
+      return;
+    }
     setEvents([]);
   };
 
@@ -84,34 +136,58 @@ export default function AdminPage() {
     const confirmed = window.confirm(`Delete "${item.title}"? This action cannot be undone.`);
     if (!confirmed) return;
 
-    const { error } = await supabase.from('events').delete().eq('id', item.id);
+    const { data, error } = await supabase
+      .from('events')
+      .delete()
+      .eq('id', item.id)
+      .select('id')
+      .maybeSingle();
     if (error) {
       setBanner({ type: 'error', text: `Delete failed: ${error.message}` });
       return;
     }
-
-    if (item.image_path) {
-      await supabase.storage.from('event-images').remove([item.image_path]);
+    if (!data) {
+      setBanner({ type: 'error', text: 'No event was deleted. Refresh the dashboard and try again.' });
+      return;
     }
 
-    setBanner({ type: 'success', text: `"${item.title}" deleted successfully.` });
-    fetchAllEvents();
+    let cleanupWarning = '';
+    if (item.image_path) {
+      const { error: storageError } = await supabase.storage
+        .from('event-images')
+        .remove([item.image_path]);
+      if (storageError) cleanupWarning = ` Event photo cleanup failed: ${storageError.message}`;
+    }
+
+    const refreshed = await fetchAllEvents();
+    if (refreshed) {
+      setBanner({
+        type: cleanupWarning ? 'error' : 'success',
+        text: `"${item.title}" deleted successfully.${cleanupWarning}`,
+      });
+    }
   };
 
   const handleTogglePublish = async (item) => {
     const { error } = await supabase
       .from('events')
       .update({ is_published: !item.is_published })
-      .eq('id', item.id);
+      .eq('id', item.id)
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       setBanner({ type: 'error', text: `Status update failed: ${error.message}` });
+    } else if (!data) {
+      setBanner({ type: 'error', text: 'No event was updated. Refresh the dashboard and try again.' });
     } else {
-      setBanner({
-        type: 'success',
-        text: `"${item.title}" is now ${!item.is_published ? 'Published' : 'Draft'}.`,
-      });
-      fetchAllEvents();
+      const refreshed = await fetchAllEvents();
+      if (refreshed) {
+        setBanner({
+          type: 'success',
+          text: `"${item.title}" is now ${!item.is_published ? 'Published' : 'Draft'}.`,
+        });
+      }
     }
   };
 
@@ -137,6 +213,35 @@ export default function AdminPage() {
 
   if (!session) {
     return <AdminLogin />;
+  }
+
+  if (adminStatus === 'checking') {
+    return (
+      <div className="container admin-shell">
+        <p>Verifying administrator access...</p>
+      </div>
+    );
+  }
+
+  if (adminStatus !== 'authorized') {
+    return (
+      <main className="container admin-shell">
+        <div className="empty-box">
+          <h1>Administrator access required</h1>
+          <p>
+            This signed-in account is not authorized to manage listings. Add its user ID to
+            <code> public.admin_users </code> using the instructions in README.md.
+          </p>
+          {authorizationError && (
+            <div className="alert-banner error">Could not verify access: {authorizationError}</div>
+          )}
+          <button type="button" className="btn-secondary" onClick={handleLogout}>
+            <LogOut size={16} />
+            <span>Logout</span>
+          </button>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -232,14 +337,14 @@ export default function AdminPage() {
             setModalOpen(false);
             setEditingEvent(null);
           }}
-          onSaved={() => {
-            setBanner({
-              type: 'success',
-              text: editingEvent
-                ? 'Listing updated successfully.'
-                : 'New listing created successfully.',
-            });
-            fetchAllEvents();
+          onSaved={async (cleanupWarning) => {
+            const refreshed = await fetchAllEvents();
+            if (refreshed) {
+              setBanner({
+                type: cleanupWarning ? 'error' : 'success',
+                text: `${editingEvent ? 'Listing updated successfully.' : 'New listing created successfully.'}${cleanupWarning ? ` ${cleanupWarning}` : ''}`,
+              });
+            }
           }}
         />
       )}

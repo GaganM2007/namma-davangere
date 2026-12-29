@@ -1,102 +1,82 @@
-# Namma Davangere — Local Event & Festival Information Portal
+# Namma Davangere
 
-A complete, production-ready web portal for **Davangere District, Karnataka, India** where residents and visitors can discover local **Events**, **Public Festivals**, **Movie Theatre Details**, and **Sports Events** — with zero login required for visitors and a secure, Row-Level-Security (RLS) protected Admin Dashboard.
+Namma Davangere is the existing React/Vite event discovery portal for Davangere. Visitors can browse published event, festival, movie, and sports listings without signing in. The site also retains its About and Contact information, saved events, search and filters, Kannada/English toggle, and theme toggle. Administrators use the existing Supabase email/password sign-in at `/admin` to manage listings and upload event images.
 
----
+## Supabase setup
 
-## Key Features
+The app uses the existing Supabase project URL configured as `VITE_SUPABASE_URL` and its public anon/publishable key configured as `VITE_SUPABASE_ANON_KEY`. The browser client must never use a `service_role` key.
 
-### Public Portal (No Login Required)
-- **Category & Search Filtering**: Browse *Events*, *Festivals*, *Movies*, and *Sports* with live search by title, venue, or description.
-- **Davangere Taluk & Locality Filter**: Filter by Davangere City, PJ Extension, Vidyanagar, MCC B Block, Shamanur, Kunduvada, Harihar, Channagiri, Honnali, Jagalur, Harapanahalli, and Nyamati.
-- **Schedule & Entry Fee Filters**: Filter by *Today*, *Next 7 Days*, *Upcoming*, *Free Entry*, or *Paid Entry* (with exact ₹ amount).
-- **Standout Extras**:
-  - **English / ಕನ್ನಡ (Kannada)** instant UI language toggle
-  - **Light & Dark Mode** toggle
-  - **Saved Events** bookmarks stored locally in the visitor's browser
-  - **One-Click Google Maps Directions** for any Davangere venue
-  - **Add to Calendar (`.ics`)** download & **WhatsApp Share**
-  - **Latest Updates** feed highlighting newly published listings
-  - **About Us & Contact Page (`/about`)** explaining the portal, categories, and official contact details
+The ignored local `.env` in this checkout currently points to a different Supabase project than the project URL above. Replace the local URL and anon key together with the matching credentials for the project you intend to use. The `.env` file is intentionally not changed or committed because its current public key may belong to that other project.
 
-### Protected Admin Dashboard (`/admin`)
-- **Supabase Email & Password Authentication** (no public sign-up option)
-- **Complete CRUD**: Add, edit, publish/unpublish drafts, and delete events
-- **Supabase Storage Image Upload**: Upload event posters/photos with preview, size/type validation, and automatic cleanup on delete/replace
-- **Analytics Overview**: Live counts of total listings, published vs. drafts, free-entry events, and category split
+1. Open the existing Supabase project at `https://dbjisindempwgkggesqy.supabase.co`.
+2. In **SQL Editor**, create a query, paste the complete contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. This creates:
+   - `public.events`, with the exact fields consumed by the event form, admin dashboard, and public pages.
+   - `public.admin_users`, an administrator allowlist. RLS lets a signed-in user read only their own authorization row; only a project owner/editor can provision administrators.
+   - RLS policies that allow visitors to read published events and allow only allowlisted administrators to read drafts, create, edit, and delete listings.
+   - The public `event-images` Storage bucket. Anyone can view event photos; only allowlisted administrators can upload, replace, or delete them. The bucket accepts JPEG, PNG, and WebP files up to 5 MB.
+   - Event indexes and an `updated_at` trigger.
+3. Keep the existing Auth user; do not enable public sign-up. Authorize that account using its exact email in **SQL Editor**. Replace the email below with the email used by the existing admin login, then run:
 
----
-
-## Tech Stack
-- **Frontend**: React 19 + Vite, React Router, Lucide Icons, Custom CSS
-- **Backend / Database**: Supabase PostgreSQL + Row Level Security (RLS)
-- **Media Storage**: Supabase Storage (`event-images` bucket)
-- **Authentication**: Supabase Auth (Email & Password)
-- **Deployment**: Vercel
-
----
-
-## Step 1: Configure Supabase (Database, Storage, Auth & Security)
-
-1. Go to [supabase.com](https://supabase.com) and create a new free project (for example, `davangere-events-portal`).
-2. **Create Database Table, Bucket & RLS Policies**:
-   - In your Supabase Dashboard, open **SQL Editor → New Query**.
-   - Copy and paste the entire contents of [`supabase/schema.sql`](./supabase/schema.sql) and click **Run**.
-   - This creates:
-     - The `public.events` table with all required columns and constraints
-     - Row Level Security (RLS) policies so **public visitors can only read `is_published = true` rows**, while only an **authenticated admin** can insert, update, delete, or view drafts
-     - The `event-images` public Storage bucket with upload/delete restricted to authenticated admin
-3. **Create Your Admin User & Disable Public Signups (Very Important for Security)**:
-   - Open **Authentication → Sign In / Providers → Email** (or **Authentication → Settings**) and **turn OFF "Allow new users to sign up"** so strangers cannot create accounts.
-   - Open **Authentication → Users → Add user → Create new user**, enter your admin email and password, and click **Create user**.
-4. **Get Your Supabase Credentials**:
-   - Open **Project Settings → API** (or **Data API** / **API Keys**).
-   - Copy:
-     - **Project URL** (looks like `https://abcdefghijklm.supabase.co`)
-     - **anon / public key** (safe for frontend; **NEVER** use the `service_role` secret key in frontend code!)
-
----
-
-## Step 2: Run the Project Locally
-
-1. Open a terminal inside `davangere-events-portal`:
-   ```bash
-   npm install
+   ```sql
+   INSERT INTO public.admin_users (user_id)
+   SELECT id
+   FROM auth.users
+   WHERE email = 'YOUR_EXISTING_ADMIN_EMAIL'
+   ON CONFLICT (user_id) DO NOTHING;
    ```
-2. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-   On Windows PowerShell:
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-3. Open `.env` and paste your Supabase credentials:
-   ```env
-   VITE_SUPABASE_URL=https://your-project-id.supabase.co
-   VITE_SUPABASE_ANON_KEY=your-supabase-anon-public-key
-   ```
-4. Start the development server:
-   ```bash
-   npm run dev
-   ```
-5. Open `http://localhost:5173` in your browser. Visit `http://localhost:5173/admin` to log in as admin and add your first events!
 
----
+   Confirm the email matched an account by checking that one row was inserted (or that the user ID already exists):
 
-## Step 3: Deploy to GitHub & Vercel
-
-1. **Push to GitHub** (`.env` and `.env.local` are excluded in `.gitignore`, so your credentials stay private):
-   Create a GitHub repository named **`namma-davangere`**, then run:
-   ```bash
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/namma-davangere.git
-   git push -u origin main
+   ```sql
+   SELECT u.email, a.user_id
+   FROM public.admin_users AS a
+   JOIN auth.users AS u ON u.id = a.user_id;
    ```
-2. **Deploy on Vercel**:
-   - Go to [vercel.com](https://vercel.com) → **Add New Project** → Import your `namma-davangere` GitHub repository.
-   - Framework Preset will auto-detect **Vite** (`npm run build`, output folder `dist`).
-   - Under **Environment Variables**, add:
-     - `VITE_SUPABASE_URL` = your Supabase Project URL
-     - `VITE_SUPABASE_ANON_KEY` = your Supabase `anon` / publishable key
-   - Click **Deploy**. The included [`vercel.json`](./vercel.json) ensures `/about` and `/admin` routes work smoothly on page refresh.
+
+   Do not grant the allowlist table's write access to frontend users. To revoke admin access, delete that user's row from `public.admin_users`.
+4. In Supabase **Project Settings → API** (or **API Keys**), verify the Project URL and copy the anon/public key. Use these two values only for the frontend environment variables. No manual bucket setup is needed; the migration creates/configures it.
+
+The migration can be run again safely to recreate its indexes, trigger, bucket settings, and RLS policies. It does not insert, update, or delete event records or administrator assignments.
+
+## Configure and run locally
+
+Install dependencies and make a local environment file:
+
+```powershell
+npm install
+Copy-Item .env.example .env
+```
+
+Set the project credentials in `.env`:
+
+```env
+VITE_SUPABASE_URL=https://dbjisindempwgkggesqy.supabase.co
+VITE_SUPABASE_ANON_KEY=your-supabase-public-anon-key
+```
+
+Start the app:
+
+```powershell
+npm run dev
+```
+
+Open the Vite URL shown in the terminal. The public listing is at `/`; the admin sign-in and dashboard are at `/admin`.
+
+## Create, edit, publish, and delete listings
+
+Sign in at `/admin` with the existing Supabase Auth account after adding it to `public.admin_users`. Use **Add New Event** to create a listing. The form saves all listing fields to `public.events`; selected photos upload to `event-images` and their public URL and storage path are saved with the event. The dashboard refreshes after saving, and reports database, upload, and image-cleanup errors. Drafts remain hidden from visitors until published.
+
+## GitHub and Vercel deployment
+
+1. Keep `.env` out of Git (it is ignored). Commit and push the source and migration to the existing GitHub repository using your normal workflow; do not add Supabase secrets to source files.
+2. In the existing Vercel project, verify the GitHub repository and production branch are connected.
+3. In **Vercel → Project → Settings → Environment Variables**, set `VITE_SUPABASE_URL` to the existing project URL and `VITE_SUPABASE_ANON_KEY` to its anon/public key for the environments you deploy. Do not set or expose a service-role key in the Vite app.
+4. Trigger a deployment (or push a commit for the connected branch). Vercel builds with `npm run build`; `vercel.json` routes app paths such as `/about` and `/admin` to the Vite app.
+5. After deployment, test the public page, sign in at `/admin`, create a draft listing and publish it, and verify an uploaded image is visible. If the admin dashboard reports that access is required, rerun the administrator allowlist SQL above with the exact existing account email.
+
+## Checks
+
+```powershell
+npm run lint
+npm run build
+```

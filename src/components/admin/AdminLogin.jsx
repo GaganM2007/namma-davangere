@@ -23,15 +23,18 @@ export default function AdminLogin() {
     }
 
     setSubmitting(true);
-    const { error: authError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    try {
+      const { error: authError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (authError) {
-      setError(authError.message);
+      if (authError) setError(authError.message);
+    } catch (authError) {
+      setError(authError.message || 'Unable to sign in. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   return (

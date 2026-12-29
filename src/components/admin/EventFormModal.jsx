@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImagePlus, Save, X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { ADMIN_AREAS, ADMIN_CATEGORIES } from '../../lib/translations';
@@ -47,11 +47,17 @@ export default function EventFormModal({ editingEvent, onClose, onSaved }) {
   const [submitError, setSubmitError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setErrors((prev) => ({ ...prev, image: 'Please select a valid image file (JPG, PNG, WebP).' }));
       return;
     }
@@ -92,17 +98,26 @@ export default function EventFormModal({ editingEvent, onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setSubmitError('');
     if (!validate()) return;
+    if (!supabase) {
+      setSubmitError('Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      return;
+    }
 
     setSaving(true);
+    let newlyUploadedPath = null;
+    let saved = false;
 
     try {
       let imageUrl = editingEvent?.image_url || null;
       let imagePath = editingEvent?.image_path || null;
 
       if (imageFile) {
-        const ext = imageFile.name.split('.').pop()?.toLowerCase() || 'jpg';
+        const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[
+          imageFile.type
+        ];
         const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
         const storagePath = `posters/${fileName}`;
 
@@ -113,15 +128,11 @@ export default function EventFormModal({ editingEvent, onClose, onSaved }) {
         if (uploadError) {
           throw new Error(`Image upload failed: ${uploadError.message}`);
         }
+        newlyUploadedPath = storagePath;
 
         const { data: publicUrlData } = supabase.storage
           .from('event-images')
           .getPublicUrl(storagePath);
-
-        // Remove previous image if replacing an existing upload
-        if (editingEvent?.image_path) {
-          await supabase.storage.from('event-images').remove([editingEvent.image_path]);
-        }
 
         imageUrl = publicUrlData.publicUrl;
         imagePath = storagePath;
@@ -148,18 +159,44 @@ export default function EventFormModal({ editingEvent, onClose, onSaved }) {
         const { error: updateError } = await supabase
           .from('events')
           .update(payload)
-          .eq('id', editingEvent.id);
+          .eq('id', editingEvent.id)
+          .select('id')
+          .single();
 
         if (updateError) throw updateError;
       } else {
-        const { error: insertError } = await supabase.from('events').insert([payload]);
+        const { error: insertError } = await supabase
+          .from('events')
+          .insert(payload)
+          .select('id')
+          .single();
         if (insertError) throw insertError;
       }
 
-      onSaved();
+      saved = true;
+      let cleanupWarning = '';
+      if (imageFile && editingEvent?.image_path) {
+        const { error: cleanupError } = await supabase.storage
+          .from('event-images')
+          .remove([editingEvent.image_path]);
+        if (cleanupError) {
+          cleanupWarning = `Listing saved, but the previous image could not be removed: ${cleanupError.message}`;
+        }
+      }
+
+      await onSaved(cleanupWarning);
       onClose();
     } catch (err) {
-      setSubmitError(err.message || 'Something went wrong while saving.');
+      let message = err.message || 'Something went wrong while saving.';
+      if (newlyUploadedPath && !saved) {
+        const { error: cleanupError } = await supabase.storage
+          .from('event-images')
+          .remove([newlyUploadedPath]);
+        if (cleanupError) {
+          message += ` The uploaded image could not be cleaned up: ${cleanupError.message}`;
+        }
+      }
+      setSubmitError(message);
     } finally {
       setSaving(false);
     }
@@ -368,7 +405,7 @@ export default function EventFormModal({ editingEvent, onClose, onSaved }) {
                     <span>{previewUrl ? 'Replace Photo' : 'Upload Photo'}</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleFileChange}
                       style={{ display: 'none' }}
                     />
